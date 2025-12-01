@@ -1,0 +1,455 @@
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<title>Dude Game - Boss en Ronda 3 (Corregido)</title>
+<script src="//cdn.jsdelivr.net/npm/phaser@3.11.0/dist/phaser.js"></script>
+<style>
+    body { margin: 0; }
+    canvas { display: block; margin: 0 auto; }
+</style>
+</head>
+<body>
+
+<script type="text/javascript">
+
+var config = {
+    type: Phaser.AUTO,
+    width: 1200, 
+    height: 800,
+    physics: { default:'arcade', arcade:{ gravity:{y:300}, debug:false } },
+    scene: [ MenuScene, PlayerSelectScene, DifficultyScene, GameScene ]
+};
+
+var game = new Phaser.Game(config);
+var difficulty = 'medium';
+var multiplayer = true; 
+
+// ================= MENU =================
+function MenuScene() { Phaser.Scene.call(this, { key:'MenuScene' }); }
+MenuScene.prototype = Object.create(Phaser.Scene.prototype);
+MenuScene.prototype.constructor = MenuScene;
+MenuScene.prototype.preload = function(){ 
+    this.load.image('sky','sky.png'); 
+};
+MenuScene.prototype.create = function(){
+    this.add.image(600, 400, 'sky').setScale(1.5).setScrollFactor(0);
+    
+    // 🎨 Título Mejorado: Más grande y centrado
+    this.add.text(600, 150, 'DUDE GAME: BOSS MODE', {
+        fontSize:'90px',
+        fill:'#FFF',
+        stroke: '#000',
+        strokeThickness: 8,
+        shadow: { offsetX: 5, offsetY: 5, color: '#FF0000', blur: 5, fill: true }
+    }).setOrigin(0.5);
+
+    // 🎨 Botón de Jugar con Efecto de Escala
+    let startBtn = this.add.text(600, 400, ' JUGAR ', {
+        fontSize:'50px',
+        fill:'#FF0',
+        backgroundColor:'#000',
+        padding:{x:30,y:15}
+    })
+        .setOrigin(0.5)
+        .setInteractive()
+        .on('pointerdown',()=>{ this.scene.start('PlayerSelectScene'); })
+        .on('pointerover',()=>startBtn.setScale(1.1).setStyle({fill:'#0F0'})) 
+        .on('pointerout',()=>startBtn.setScale(1.0).setStyle({fill:'#FF0'})); 
+    
+    // 📝 Información del Jefe
+    this.add.text(600, 600, 
+        'Modo Extremo: 1 Vida Inicial\n(¡Obtén más al pasar rondas o derrotar al jefe!)\n\nEl JEFE aparece en la Ronda 3 (y cada 3 rondas).\n¡Salta sobre él para causarle daño!', 
+        {fontSize:'24px', fill:'#FF6600', backgroundColor:'#000', padding:{x:10, y:10}, align: 'center'}
+    ).setOrigin(0.5);
+};
+
+// ============== SELECCIÓN DE JUGADORES ==============
+function PlayerSelectScene() { Phaser.Scene.call(this, { key:'PlayerSelectScene' }); }
+PlayerSelectScene.prototype = Object.create(Phaser.Scene.prototype);
+PlayerSelectScene.prototype.constructor = PlayerSelectScene;
+PlayerSelectScene.prototype.create = function(){
+    this.add.text(600, 100, 'SELECCIONA MODO', {fontSize:'50px',fill:'#fff'}).setOrigin(0.5);
+    let oneBtn = this.add.text(500, 250, '1 JUGADOR', {fontSize:'40px',fill:'#0f0',backgroundColor:'#000',padding:{x:20,y:10}})
+        .setOrigin(0.5)
+        .setInteractive().on('pointerdown',()=>{ multiplayer=false; this.scene.start('DifficultyScene'); });
+    let twoBtn = this.add.text(500, 350, '2 JUGADORES', {fontSize:'40px',fill:'#ff0',backgroundColor:'#000',padding:{x:20,y:10}})
+        .setOrigin(0.5)
+        .setInteractive().on('pointerdown',()=>{ multiplayer=true; this.scene.start('DifficultyScene'); });
+};
+
+// ============== DIFICULTAD ==============
+function DifficultyScene() { Phaser.Scene.call(this,{key:'DifficultyScene'}); }
+DifficultyScene.prototype = Object.create(Phaser.Scene.prototype);
+DifficultyScene.prototype.constructor = DifficultyScene;
+DifficultyScene.prototype.create = function(){
+    this.add.text(600, 100, 'ELIGE DIFICULTAD', {fontSize:'50px',fill:'#fff'}).setOrigin(0.5);
+    let easyBtn = this.add.text(500, 250, 'FÁCIL', {fontSize:'40px',fill:'#0f0',backgroundColor:'#000',padding:{x:20,y:10}})
+        .setOrigin(0.5)
+        .setInteractive().on('pointerdown',()=>{difficulty='easy';this.scene.start('GameScene');});
+    let mediumBtn = this.add.text(500, 350, 'MEDIO', {fontSize:'40px',fill:'#ff0',backgroundColor:'#000',padding:{x:20,y:10}})
+        .setOrigin(0.5)
+        .setInteractive().on('pointerdown',()=>{difficulty='medium';this.scene.start('GameScene');});
+    let hardBtn = this.add.text(500, 450, 'DIFÍCIL', {fontSize:'40px',fill:'#f00',backgroundColor:'#000',padding:{x:20,y:10}})
+        .setOrigin(0.5)
+        .setInteractive().on('pointerdown',()=>{difficulty='hard';this.scene.start('GameScene');});
+};
+
+// ================== JUEGO ==================
+function GameScene() { Phaser.Scene.call(this,{key:'GameScene'}); }
+GameScene.prototype = Object.create(Phaser.Scene.prototype);
+GameScene.prototype.constructor = GameScene;
+
+// *** FIX: Asegurar que todas las variables globales usadas en GameScene estén declaradas localmente en la función ***
+// Esto evita problemas de estado persistente entre reinicios y mantiene el scope limpio.
+var player1, player2, stars, bombs, platforms, miniBoss; 
+var cursors1, cursors2, score1=0, score2=0, gameOver=false;
+var lives1=1, lives2=1, roundCount=1, bossHP=0; 
+var scoreText1, scoreText2, livesText1, livesText2, roundText, bossHPText;
+var bossSpeedRange = 150; 
+
+GameScene.prototype.preload = function(){
+    this.load.image('sky','sky.png');
+    this.load.image('ground','platform.png');
+    this.load.image('star','star.png');
+    this.load.image('bomb','bomb.png');
+    this.load.image('boss_enemy', 'bomb.png'); 
+    this.load.spritesheet('dude','dude.png',{frameWidth:32,frameHeight:48});
+};
+
+GameScene.prototype.create = function(){
+    // *** FIX: Reinicialización de variables globales en create() ***
+    score1=0; score2=0; gameOver=false; 
+    lives1=1; lives2=1; roundCount=1; bossHP=0; miniBoss=null; 
+    
+    // *** FIX: Inicialización correcta de cursores. 'cursors2' debe ser local si no existe. ***
+    cursors1 = this.input.keyboard.createCursorKeys();
+    if(multiplayer){
+        cursors2 = this.input.keyboard.addKeys({up:'W',left:'A',right:'D',down:'S'});
+    } else {
+        cursors2 = null; // Asegurar que sea null si no es multiplayer
+    }
+
+    this.add.image(600, 400, 'sky').setScale(1.5); 
+
+    platforms = this.physics.add.staticGroup();
+    platforms.create(600, 784, 'ground').setScale(3, 2).refreshBody();
+    platforms.create(200, 600, 'ground'); 
+    platforms.create(900, 500, 'ground'); 
+    platforms.create(1100, 350, 'ground'); 
+    platforms.create(400, 250, 'ground');
+
+    let playerSpeed=160, jumpSpeed=-330, gravity=300, bombSpeedRange=200, starCount=11, bossHealthMultiplier=1;
+    if(difficulty=='easy'){bombSpeedRange=100;starCount=8;gravity=250; bossHealthMultiplier=0.7;}
+    if(difficulty=='medium'){bombSpeedRange=200;starCount=11;gravity=300; bossHealthMultiplier=1;}
+    if(difficulty=='hard'){bombSpeedRange=300;starCount=14;gravity=400; bossHealthMultiplier=1.5;}
+    this.physics.world.gravity.y = gravity;
+    this.bossHealthBase = 100 * bossHealthMultiplier; 
+
+    // Crear jugador1
+    player1 = this.physics.add.sprite(50, 650, 'dude').setScale(2);
+    player1.setBounce(0.2); player1.setCollideWorldBounds(true);
+
+    // Crear jugador2 solo si multiplayer
+    if(multiplayer){
+        player2 = this.physics.add.sprite(1150, 650, 'dude').setScale(2);
+        player2.setBounce(0.2); player2.setCollideWorldBounds(true);
+    } else {
+        player2 = null;
+    }
+
+    this.anims.create({key:'left',frames:this.anims.generateFrameNumbers('dude',{start:0,end:1}),frameRate:10,repeat:-1});
+    this.anims.create({key:'turn',frames:[{key:'dude',frame:2}],frameRate:20});
+    this.anims.create({key:'right',frames:this.anims.generateFrameNumbers('dude',{start:3,end:4}),frameRate:10,repeat:-1});
+
+    // Se movió la inicialización de cursores arriba
+
+    stars = this.physics.add.group({
+        key:'star',
+        repeat:starCount-1,
+        setXY:{x:50,y:0,stepX:100}
+    });
+    stars.children.iterate(c=>{c.setBounceY(Phaser.Math.FloatBetween(0.4,0.8));});
+    bombs = this.physics.add.group();
+
+    // Mostrar Puntuación y Vidas (P1)
+    scoreText1 = this.add.text(16,16,'P1: 0',{fontSize:'32px',fill:'#000'});
+    livesText1 = this.add.text(16,50,'Vidas: 1',{fontSize:'24px',fill:'#f00'});
+    
+    // Mostrar Puntuación y Vidas (P2)
+    if(multiplayer) {
+        scoreText2 = this.add.text(1000,16,'P2: 0',{fontSize:'32px',fill:'#000'});
+        livesText2 = this.add.text(1000,50,'Vidas: 1',{fontSize:'24px',fill:'#f00'});
+    }
+    
+    // Mostrar Ronda y HP del Jefe (inicialmente oculto)
+    roundText = this.add.text(600, 16, 'Ronda: 1',{fontSize:'32px',fill:'#00f'}).setOrigin(0.5);
+    bossHPText = this.add.text(600, 50, 'JEFE: 0',{fontSize:'28px',fill:'#f00'}).setOrigin(0.5).setVisible(false);
+
+
+    // --- Inicialización de Colisiones (Fix: La inicialización con 'null' está bien, pero el FIX se centra en la función de callback y la condición) ---
+
+    this.bossPlatformCollider = this.physics.add.collider(null, platforms);
+    // *** FIX: Colisiones de daño (contacto lateral/inferior) deben usar hitBomb. ***
+    this.bossHitPlayer1Collider = this.physics.add.collider(player1, null, (p, b) => hitBomb.call(this, p, b, true));
+    
+    // *** FIX: Colisiones para dañar al jefe (saltar encima) deben usar damageMiniBoss. ***
+    // La condición es que el jugador esté cayendo (p.body.velocity.y > 0) y su pie esté por encima del centro del jefe (margen de 5 píxeles).
+    this.bossDamagePlayer1Collider = this.physics.add.collider(player1, null, (p, b) => damageMiniBoss.call(this, p, b), 
+        (p, b) => p.body.velocity.y > 0 && p.body.bottom <= b.body.top + 5, this); 
+    
+    if(multiplayer) {
+        this.bossHitPlayer2Collider = this.physics.add.collider(player2, null, (p, b) => hitBomb.call(this, p, b, true));
+        this.bossDamagePlayer2Collider = this.physics.add.collider(player2, null, (p, b) => damageMiniBoss.call(this, p, b), 
+            (p, b) => p.body.velocity.y > 0 && p.body.bottom <= b.body.top + 5, this);
+    }
+
+    // Colisiones activas desde el inicio
+    this.physics.add.collider(player1,platforms);
+    if(multiplayer) this.physics.add.collider(player2,platforms);
+    this.physics.add.collider(stars,platforms);
+    this.physics.add.collider(bombs,platforms);
+
+    this.physics.add.overlap(player1,stars,(p,s)=>collectStar.call(this,p,s,bombSpeedRange),'',this);
+    if(multiplayer) this.physics.add.overlap(player2,stars,(p,s)=>collectStar.call(this,p,s,bombSpeedRange),'',this);
+
+    this.physics.add.collider(player1,bombs,(p,b)=>hitBomb.call(this,p,b));
+    if(multiplayer) this.physics.add.collider(player2,bombs,(p,b)=>hitBomb.call(this,p,b));
+
+    // Desactivar colisiones del jefe
+    this.bossPlatformCollider.active = false;
+    this.bossHitPlayer1Collider.active = false; // *** FIX: Nombre de collider corregido. ***
+    this.bossDamagePlayer1Collider.active = false;
+    if(multiplayer) {
+        this.bossHitPlayer2Collider.active = false; // *** FIX: Nombre de collider corregido. ***
+        this.bossDamagePlayer2Collider.active = false;
+    }
+
+    this.playerSpeed=playerSpeed; this.jumpSpeed=jumpSpeed; this.bombSpeedRange=bombSpeedRange;
+};
+
+GameScene.prototype.update = function(){
+    if(gameOver) return;
+
+    // Lógica de movimiento de jugadores...
+    if(cursors1.left.isDown){player1.setVelocityX(-this.playerSpeed);player1.anims.play('left',true);}
+    else if(cursors1.right.isDown){player1.setVelocityX(this.playerSpeed);player1.anims.play('right',true);}
+    else{player1.setVelocityX(0);player1.anims.play('turn');}
+    if(cursors1.up.isDown && player1.body.touching.down){player1.setVelocityY(this.jumpSpeed);}
+
+    if(multiplayer && player2){
+        if(cursors2.left.isDown){player2.setVelocityX(-this.playerSpeed);player2.anims.play('left',true);}
+        else if(cursors2.right.isDown){player2.setVelocityX(this.playerSpeed);player2.anims.play('right',true);}
+        else{player2.setVelocityX(0);player2.anims.play('turn');}
+        if(cursors2.up.isDown && player2.body.touching.down){player2.setVelocityY(this.jumpSpeed);}
+    }
+
+    // Lógica simple del Mini-Jefe (solo si está activo)
+    if(miniBoss && miniBoss.active) {
+        // FIX: Para que el jefe rebote correctamente al tocar los límites, su velocidad debe invertirse.
+        if (miniBoss.body.blocked.left || miniBoss.body.blocked.right) {
+            miniBoss.setVelocityX(miniBoss.body.velocity.x * -1);
+        }
+    }
+};
+
+function collectStar(player, star, bombSpeedRange){
+    star.disableBody(true,true);
+    
+    if(player===player1){score1+=10;scoreText1.setText('P1: '+score1);}
+    else{score2+=10;scoreText2.setText('P2: '+score2);}
+
+    if(stars.countActive(true)===0){
+        // *** FIX: El orden de la progresión de ronda y la llamada a spawnBoss ***
+        // Si (roundCount + 1) % 3 === 0, la *siguiente* es jefe.
+        roundCount++; // Incrementar la ronda *antes* de la comprobación
+        
+        if (roundCount % 3 === 0) {
+            roundText.setText('Ronda: ' + roundCount + ' (¡JEFE!)');
+            spawnMiniBoss.call(this);
+            return; 
+        }
+
+        // Nueva Ronda Normal (No es jefe)
+        roundText.setText('Ronda: ' + roundCount);
+        
+        // Vida Extra al inicio de la ronda
+        lives1++; livesText1.setText('Vidas: ' + lives1);
+        if(multiplayer){ lives2++; livesText2.setText('Vidas: ' + lives2); }
+
+        // Mensaje de bonificación
+        let bonusText = this.add.text(600, 300, '¡VIDA EXTRA! ¡RONDA ' + roundCount + '!', {fontSize: '50px', fill: '#0f0'}).setOrigin(0.5);
+        this.time.delayedCall(1500, () => bonusText.destroy(), [], this);
+        
+        // Resetear estrellas
+        stars.children.iterate(c=>c.enableBody(true,c.x,0,true,true));
+        
+        // Generar bomba (ajustado para el mapa de 1200)
+        var x = (player.x<600)?Phaser.Math.Between(600,1200):Phaser.Math.Between(0,600);
+        var bomb=bombs.create(x,16,'bomb'); 
+        bomb.setBounce(1); 
+        bomb.setCollideWorldBounds(true);
+        var currentBombSpeed = bombSpeedRange + (roundCount * 20); 
+        bomb.setVelocity(Phaser.Math.Between(-currentBombSpeed,currentBombSpeed),20); 
+        bomb.allowGravity=false;
+    }
+}
+
+function spawnMiniBoss(){
+    if (miniBoss) miniBoss.destroy();
+
+    // Resetear vida del jefe (aumenta según la ronda)
+    // *** FIX: Asegurar que el cálculo de la ronda sea para la ronda actual (roundCount). ***
+    bossHP = this.bossHealthBase + ((roundCount / 3) * 100); 
+    bossHPText.setText('JEFE: ' + bossHP.toFixed(0)).setVisible(true);
+    roundText.setVisible(false); 
+
+    // Mostrar Descripción del Jefe 
+    let bossDescText = this.add.text(600, 300, 
+        '¡JEFE DE LA RONDA ' + roundCount + '!\nSalta sobre su cabeza para causarle daño.', 
+        {fontSize: '40px', fill: '#f00', backgroundColor: '#0008'}).setOrigin(0.5).setShadow(3, 3, 'rgba(0,0,0,0.5)', 2);
+    this.time.delayedCall(3000, () => bossDescText.destroy(), [], this);
+
+
+    // Crear el jefe
+    miniBoss = this.physics.add.sprite(600, 100, 'boss_enemy').setScale(4).setTint(0xcc0000);
+    miniBoss.setBounce(1);
+    miniBoss.setCollideWorldBounds(true);
+    // *** FIX: Asegurar que el jefe se mueva inicialmente ***
+    miniBoss.setVelocityX(Phaser.Math.Between(-bossSpeedRange, bossSpeedRange));
+    miniBoss.allowGravity = true; 
+    miniBoss.body.immovable = false; 
+
+    // FIX: Asignar el objeto real (miniBoss) a los colliders y reactivarlos.
+    this.bossPlatformCollider.object1 = miniBoss;
+    this.bossPlatformCollider.active = true;
+    
+    this.bossHitPlayer1Collider.object2 = miniBoss; // *** FIX: Nombre de collider corregido. ***
+    this.bossHitPlayer1Collider.active = true;
+    
+    this.bossDamagePlayer1Collider.object2 = miniBoss;
+    this.bossDamagePlayer1Collider.active = true;
+
+    if(multiplayer){
+        this.bossHitPlayer2Collider.object2 = miniBoss; // *** FIX: Nombre de collider corregido. ***
+        this.bossHitPlayer2Collider.active = true;
+        this.bossDamagePlayer2Collider.object2 = miniBoss;
+        this.bossDamagePlayer2Collider.active = true;
+    }
+    
+    // Ocultar y deshabilitar estrellas y bombas
+    stars.children.iterate(c => c.disableBody(true, true)); 
+    bombs.children.iterate(c => c.disableBody(true, true));
+}
+
+function damageMiniBoss(player, boss) {
+    // *** FIX: Comprobación de que el jugador está cayendo ya está en el callback del collider. ***
+    if (bossHP <= 0) return; 
+
+    // Daño fijo
+    bossHP -= 10; 
+    bossHPText.setText('JEFE: ' + bossHP.toFixed(0));
+    player.setVelocityY(-350); // Pequeño rebote al jugador (más alto para asegurar salto)
+    
+    if (bossHP <= 0) {
+        boss.disableBody(true, true);
+        miniBoss = null;
+        bossHPText.setVisible(false);
+        roundText.setVisible(true).setText('Ronda: ' + roundCount + ' (¡Victoria!)');
+        
+        // Puntos extra y Vida extra por derrotar al jefe
+        score1+=50; scoreText1.setText('P1:'+score1);
+        if(multiplayer) { score2+=50; scoreText2.setText('P2:'+score2); }
+
+        lives1++; livesText1.setText('Vidas: ' + lives1);
+        if(multiplayer){ lives2++; livesText2.setText('Vidas: ' + lives2); }
+        let victoryText = this.add.text(600, 400, '¡JEFE DERROTADO! +1 VIDA', {fontSize: '60px', fill: '#0f0'}).setOrigin(0.5).setShadow(3, 3, 'rgba(0,0,0,0.5)', 2);
+        this.time.delayedCall(2000, () => victoryText.destroy(), [], this);
+
+        // *** FIX: Reinicialización de estrellas y bombas para la siguiente ronda ***
+        // La progresión a la siguiente ronda normal se hará al recoger la siguiente estrella (que aún no está habilitada).
+        // Se necesitan habilitar las estrellas y bombas, pero la lógica de la siguiente ronda se activa cuando se recoge la *última* estrella (stars.countActive(true)===0).
+        // Si no hay estrellas, se lanza directamente la siguiente ronda.
+        stars.children.iterate(c=>c.enableBody(true,c.x,0,true,true)); // Habilitar estrellas
+        stars.setVisible(true).setActive(true);
+        // Dejamos las bombas para que reaparezcan en la siguiente ronda normal
+
+        // Desactivar colisiones del jefe
+        this.bossPlatformCollider.active = false;
+        this.bossHitPlayer1Collider.active = false; // *** FIX: Nombre de collider corregido. ***
+        this.bossDamagePlayer1Collider.active = false;
+        if(multiplayer) {
+            this.bossHitPlayer2Collider.active = false; // *** FIX: Nombre de collider corregido. ***
+            this.bossDamagePlayer2Collider.active = false;
+        }
+
+    } else {
+        // Destello rojo para indicar daño
+        boss.setTint(0xff6666);
+        this.time.delayedCall(100, () => boss.setTint(0xcc0000), [], this);
+    }
+}
+
+// *** FIX: Eliminada la función hitMiniBoss. Ahora el callback en 'create' llama directamente a hitBomb ***
+// *** para el contacto lateral/inferior, y a damageMiniBoss para el contacto superior. ***
+
+function resetPlayer(player, initialX, initialY) {
+    player.setTint(0xffffff); 
+    player.enableBody(true, initialX, initialY, true, true); 
+    player.setVelocity(0, 0);
+    player.anims.play('turn');
+    player.setAlpha(0.5); 
+    
+    player.invulnerable = true;
+    this.time.delayedCall(1500, () => {
+        player.setAlpha(1);
+        player.invulnerable = false;
+    }, [], this);
+    
+    this.physics.resume(); 
+}
+
+function hitBomb(player, bomb, isBoss = false){
+    if (player.invulnerable || gameOver) return; 
+
+    this.physics.pause(); 
+    player.setTint(0xff0000); 
+
+    let playerInitialX, playerInitialY;
+    let currentLives;
+    let livesText;
+
+    if (player === player1) {
+        lives1--;
+        currentLives = lives1;
+        livesText = livesText1;
+        playerInitialX = 50; playerInitialY = 650;
+    } else {
+        lives2--;
+        currentLives = lives2;
+        livesText = livesText2;
+        playerInitialX = 1150; playerInitialY = 650;
+    }
+    
+    livesText.setText('Vidas: ' + currentLives);
+
+    if (currentLives <= 0) {
+        gameOver = true;
+        // *** FIX: Centrar el texto de GAME OVER ***
+        let gameOverText = this.add.text(600,300,'GAME OVER\nClick para volver al menú',{fontSize:'40px',fill:'#000'}).setOrigin(0.5);
+        this.input.once('pointerdown',()=>{ this.scene.start('MenuScene'); });
+    } else {
+        this.time.delayedCall(1000, () => {
+            resetPlayer.call(this, player, playerInitialX, playerInitialY);
+        }, [], this);
+    }
+    
+    // *** FIX: La bomba/jefe solo debe deshabilitarse si NO es el jefe, o si el jefe ya está derrotado. ***
+    if (!isBoss && bomb.active) {
+        bomb.disableBody(true, true);
+    }
+    // Si es el jefe, simplemente se detiene, la lógica de 'Game Over' se encarga si las vidas llegan a 0.
+}
+
+</script>
+</body>
+</html>
